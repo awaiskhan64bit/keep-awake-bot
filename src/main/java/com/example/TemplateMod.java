@@ -8,7 +8,8 @@ import net.minecraft.server.MinecraftServer;
 import org.geysermc.mcprotocollib.network.Session;
 import org.geysermc.mcprotocollib.network.event.session.DisconnectedEvent;
 import org.geysermc.mcprotocollib.network.event.session.SessionAdapter;
-import org.geysermc.mcprotocollib.network.tcp.TcpClientSession;
+import org.geysermc.mcprotocollib.network.factory.ClientNetworkSessionFactory;
+import org.geysermc.mcprotocollib.network.session.ClientNetworkSession;
 import org.geysermc.mcprotocollib.protocol.MinecraftProtocol;
 
 import org.slf4j.Logger;
@@ -66,8 +67,10 @@ public class TemplateMod implements ModInitializer {
 		LOGGER.info("Bot {} joining 127.0.0.1:{}", BOT_NAME, port);
 
 		MinecraftProtocol protocol = new MinecraftProtocol(BOT_NAME);
-		// If the build fails, this is the line to fix (MCProtocolLib API shifts between versions).
-		Session client = new TcpClientSession("127.0.0.1", port, protocol);
+		ClientNetworkSession client = ClientNetworkSessionFactory.factory()
+			.setAddress("127.0.0.1", port)
+			.setProtocol(protocol)
+			.create();
 		session = client;
 
 		client.addListener(new SessionAdapter() {
