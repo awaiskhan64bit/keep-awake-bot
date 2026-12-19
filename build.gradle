@@ -7,6 +7,11 @@ repositories {
 	maven { url = 'https://repo.opencollab.dev/maven-releases/' }
 }
 
+configurations {
+	shade
+	implementation.extendsFrom shade
+}
+
 loom {
 	splitEnvironmentSourceSets()
 
@@ -23,17 +28,9 @@ dependencies {
 	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
 	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
 
-	// Bot client library, bundled inside the mod jar (jar-in-jar).
+	// Bot client library plus all its libraries get copied INTO the mod jar.
 	// Excluded groups already ship with the Minecraft server.
-	def mcpl = "org.geysermc.mcprotocollib:protocol:${project.mcpl_version}"
-	implementation(mcpl) {
-		exclude group: 'io.netty'
-		exclude group: 'org.slf4j'
-		exclude group: 'com.google.code.gson'
-		exclude group: 'it.unimi.dsi'
-		exclude group: 'com.google.guava'
-	}
-	include(mcpl) {
+	shade("org.geysermc.mcprotocollib:protocol:${project.mcpl_version}") {
 		exclude group: 'io.netty'
 		exclude group: 'org.slf4j'
 		exclude group: 'com.google.code.gson'
@@ -53,6 +50,19 @@ processResources {
 
 tasks.withType(JavaCompile).configureEach {
 	it.options.release = 25
+}
+
+jar {
+	duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+	from({ configurations.shade.collect { it.isDirectory() ? it : zipTree(it) } }) {
+		exclude 'META-INF/MANIFEST.MF'
+		exclude 'META-INF/*.SF'
+		exclude 'META-INF/*.DSA'
+		exclude 'META-INF/*.RSA'
+		exclude 'module-info.class'
+		exclude 'META-INF/versions/*/module-info.class'
+		exclude 'fabric.mod.json'
+	}
 }
 
 java {
