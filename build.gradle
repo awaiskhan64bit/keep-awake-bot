@@ -1,0 +1,63 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+	id 'maven-publish'
+}
+
+repositories {
+	maven { url = 'https://repo.opencollab.dev/maven-releases/' }
+}
+
+loom {
+	splitEnvironmentSourceSets()
+
+	mods {
+		"template-mod" {
+			sourceSet sourceSets.main
+			sourceSet sourceSets.client
+		}
+	}
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${project.loader_version}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+
+	// Bot client library, bundled inside the mod jar (jar-in-jar).
+	// Excluded groups already ship with the Minecraft server.
+	def mcpl = "org.geysermc.mcprotocollib:protocol:${project.mcpl_version}"
+	implementation(mcpl) {
+		exclude group: 'io.netty'
+		exclude group: 'org.slf4j'
+		exclude group: 'com.google.code.gson'
+		exclude group: 'it.unimi.dsi'
+		exclude group: 'com.google.guava'
+	}
+	include(mcpl) {
+		exclude group: 'io.netty'
+		exclude group: 'org.slf4j'
+		exclude group: 'com.google.code.gson'
+		exclude group: 'it.unimi.dsi'
+		exclude group: 'com.google.guava'
+	}
+}
+
+processResources {
+	def version = project.version
+	inputs.property "version", version
+
+	filesMatching("fabric.mod.json") {
+		expand "version": version
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 25
+}
+
+java {
+	withSourcesJar()
+
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+}

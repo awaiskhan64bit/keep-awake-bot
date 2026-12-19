@@ -1,0 +1,84 @@
+package com.example;
+
+import net.fabricmc.api.ModInitializer;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+
+import net.minecraft.server.MinecraftServer;
+
+import org.geysermc.mcprotocollib.network.Session;
+import org.geysermc.mcprotocollib.network.event.session.DisconnectedEvent;
+import org.geysermc.mcprotocollib.network.event.session.SessionAdapter;
+import org.geysermc.mcprotocollib.network.tcp.TcpClientSession;
+import org.geysermc.mcprotocollib.protocol.MinecraftProtocol;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+public class TemplateMod implements ModInitializer {
+	public static final String MOD_ID = "template-mod";
+	public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
+
+	// EDIT THIS: the bot's username (offline-mode, so anything works)
+	private static final String BOT_NAME = "Steve_2009";
+	private static final long RETRY_MS = 5000;
+
+	private static volatile boolean running = false;
+	private static volatile Session session;
+
+	@Override
+	public void onInitialize() {
+		ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+			running = true;
+			connectLater(server, 5000);
+		});
+		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
+			running = false;
+			Session s = session;
+			if (s != null) {
+				s.disconnect("server stopping");
+			}
+		});
+	}
+
+	private static void connectLater(MinecraftServer server, long delayMs) {
+		Thread t = new Thread(() -> {
+			try {
+				Thread.sleep(delayMs);
+			} catch (InterruptedException ignored) {
+				return;
+			}
+			if (!running) {
+				return;
+			}
+			try {
+				connect(server);
+			} catch (Throwable e) {
+				LOGGER.error("Bot failed to connect", e);
+				connectLater(server, RETRY_MS);
+			}
+		}, "keepawake-bot");
+		t.setDaemon(true);
+		t.start();
+	}
+
+	private static void connect(MinecraftServer server) {
+		int port = server.getPort();
+		LOGGER.info("Bot {} joining 127.0.0.1:{}", BOT_NAME, port);
+
+		MinecraftProtocol protocol = new MinecraftProtocol(BOT_NAME);
+		// If the build fails, this is the line to fix (MCProtocolLib API shifts between versions).
+		Session client = new TcpClientSession("127.0.0.1", port, protocol);
+		session = client;
+
+		client.addListener(new SessionAdapter() {
+			@Override
+			public void disconnected(DisconnectedEvent event) {
+				LOGGER.info("Bot disconnected: {}", event.getReason());
+				if (running) {
+					connectLater(server, RETRY_MS);
+				}
+			}
+		});
+		client.connect();
+	}
+}
