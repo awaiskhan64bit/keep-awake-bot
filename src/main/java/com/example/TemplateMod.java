@@ -16,6 +16,8 @@ import org.geysermc.mcprotocollib.network.factory.ClientNetworkSessionFactory;
 import org.geysermc.mcprotocollib.network.packet.Packet;
 import org.geysermc.mcprotocollib.network.session.ClientNetworkSession;
 import org.geysermc.mcprotocollib.protocol.MinecraftProtocol;
+import org.geysermc.mcprotocollib.protocol.packet.common.clientbound.ClientboundPingPacket;
+import org.geysermc.mcprotocollib.protocol.packet.common.serverbound.ServerboundPongPacket;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -88,7 +90,11 @@ public class TemplateMod implements ModInitializer {
 
 			@Override
 			public void packetReceived(Session s, Packet packet) {
-				if (seen.incrementAndGet() <= 25) {
+				// The server pings during login/play and waits for a pong. The library does not answer it.
+				if (packet instanceof ClientboundPingPacket ping) {
+					s.send(new ServerboundPongPacket(ping.getId()));
+				}
+				if (seen.incrementAndGet() <= 40) {
 					LOGGER.info("[Bot] got packet {}", packet.getClass().getSimpleName());
 				}
 			}
