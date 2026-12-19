@@ -1,14 +1,19 @@
 package com.example;
 
+import java.util.concurrent.atomic.AtomicInteger;
+
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 
 import net.minecraft.server.MinecraftServer;
 
 import org.geysermc.mcprotocollib.network.Session;
+import org.geysermc.mcprotocollib.network.event.session.ConnectedEvent;
 import org.geysermc.mcprotocollib.network.event.session.DisconnectedEvent;
+import org.geysermc.mcprotocollib.network.event.session.PacketErrorEvent;
 import org.geysermc.mcprotocollib.network.event.session.SessionAdapter;
 import org.geysermc.mcprotocollib.network.factory.ClientNetworkSessionFactory;
+import org.geysermc.mcprotocollib.network.packet.Packet;
 import org.geysermc.mcprotocollib.network.session.ClientNetworkSession;
 import org.geysermc.mcprotocollib.protocol.MinecraftProtocol;
 
@@ -28,6 +33,7 @@ public class TemplateMod implements ModInitializer {
 
 	@Override
 	public void onInitialize() {
+		LOGGER.info("[Bot] mod loaded");
 		ServerLifecycleEvents.SERVER_STARTED.register(server -> {
 			running = true;
 			connectLater(server, 5000);
@@ -54,7 +60,7 @@ public class TemplateMod implements ModInitializer {
 			try {
 				connect(server);
 			} catch (Throwable e) {
-				LOGGER.error("Bot failed to connect", e);
+				LOGGER.error("[Bot] failed to connect", e);
 				connectLater(server, RETRY_MS);
 			}
 		}, "keepawake-bot");
@@ -64,7 +70,7 @@ public class TemplateMod implements ModInitializer {
 
 	private static void connect(MinecraftServer server) {
 		int port = server.getPort();
-		LOGGER.info("Bot {} joining 127.0.0.1:{}", BOT_NAME, port);
+		LOGGER.info("[Bot] {} joining 127.0.0.1:{}", BOT_NAME, port);
 
 		MinecraftProtocol protocol = new MinecraftProtocol(BOT_NAME);
 		ClientNetworkSession client = ClientNetworkSessionFactory.factory()
@@ -73,10 +79,31 @@ public class TemplateMod implements ModInitializer {
 			.create();
 		session = client;
 
+		AtomicInteger seen = new AtomicInteger();
 		client.addListener(new SessionAdapter() {
 			@Override
+			public void connected(ConnectedEvent event) {
+				LOGGER.info("[Bot] socket connected");
+			}
+
+			@Override
+			public void packetReceived(Session s, Packet packet) {
+				if (seen.incrementAndGet() <= 25) {
+					LOGGER.info("[Bot] got packet {}", packet.getClass().getSimpleName());
+				}
+			}
+
+			@Override
+			public void packetError(PacketErrorEvent event) {
+				LOGGER.error("[Bot] packet error on {}", event.getPacketClass(), event.getCause());
+			}
+
+			@Override
 			public void disconnected(DisconnectedEvent event) {
-				LOGGER.info("Bot disconnected: {}", event.getReason());
+				LOGGER.info("[Bot] disconnected, reason: {}", event.getReason());
+				if (event.getCause() != null) {
+					LOGGER.error("[Bot] disconnect cause", event.getCause());
+				}
 				if (running) {
 					connectLater(server, RETRY_MS);
 				}
