@@ -4,6 +4,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 
 import net.minecraft.server.MinecraftServer;
 
@@ -28,17 +29,18 @@ public class TemplateMod implements ModInitializer {
 
 	// EDIT THIS: the bot's username (offline-mode, so anything works)
 	private static final String BOT_NAME = "Steve_2009";
-	private static final long RETRY_MS = 5000;
 
 	private static volatile boolean running = false;
 	private static volatile Session session;
+	private static volatile long lastAttempt = 0;
 
 	@Override
 	public void onInitialize() {
 		LOGGER.info("[Bot] mod loaded");
+
 		ServerLifecycleEvents.SERVER_STARTED.register(server -> {
 			running = true;
-			connectLater(server, 5000);
+			startWatchdog(server);
 		});
 		ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
 			running = false;
@@ -47,23 +49,56 @@ public class TemplateMod implements ModInitializer {
 				s.disconnect("server stopping");
 			}
 		});
+
+		// Every time the bot joins: make him invincible and unmovable.
+		ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+			String name = handler.getPlayer().getName().getString();
+			if (!BOT_NAME.equals(name)) {
+				return;
+			}
+			String[] cmds = {
+				"gamemode creative " + name,
+				"effect give " + name + " minecraft:resistance infinite 255 true",
+				"attribute " + name + " minecraft:knockback_resistance base set 1",
+				"attribute " + name + " minecraft:explosion_knockback_resistance base set 1",
+				"team add bots",
+				"team modify bots collisionRule never",
+				"team join bots " + name
+			};
+			for (String c : cmds) {
+				try {
+					server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), c);
+				} catch (Throwable e) {
+					LOGGER.warn("[Bot] command failed: {}", c, e);
+				}
+			}
+			LOGGER.info("[Bot] applied invincible setup to {}", name);
+		});
 	}
 
-	private static void connectLater(MinecraftServer server, long delayMs) {
+	// Checks every few seconds and rejoins the bot if he is not connected.
+	private static void startWatchdog(MinecraftServer server) {
 		Thread t = new Thread(() -> {
 			try {
-				Thread.sleep(delayMs);
+				Thread.sleep(5000);
 			} catch (InterruptedException ignored) {
 				return;
 			}
-			if (!running) {
-				return;
-			}
-			try {
-				connect(server);
-			} catch (Throwable e) {
-				LOGGER.error("[Bot] failed to connect", e);
-				connectLater(server, RETRY_MS);
+			while (running) {
+				try {
+					Session s = session;
+					boolean alive = s != null && s.isConnected();
+					if (!alive && System.currentTimeMillis() - lastAttempt > 8000) {
+						connect(server);
+					}
+				} catch (Throwable e) {
+					LOGGER.error("[Bot] failed to connect", e);
+				}
+				try {
+					Thread.sleep(3000);
+				} catch (InterruptedException ignored) {
+					return;
+				}
 			}
 		}, "keepawake-bot");
 		t.setDaemon(true);
@@ -71,6 +106,15 @@ public class TemplateMod implements ModInitializer {
 	}
 
 	private static void connect(MinecraftServer server) {
+		lastAttempt = System.currentTimeMillis();
+		Session old = session;
+		if (old != null) {
+			try {
+				old.disconnect("reconnecting");
+			} catch (Throwable ignored) {
+			}
+		}
+
 		int port = server.getPort();
 		LOGGER.info("[Bot] {} joining 127.0.0.1:{}", BOT_NAME, port);
 
@@ -109,9 +153,6 @@ public class TemplateMod implements ModInitializer {
 				LOGGER.info("[Bot] disconnected, reason: {}", event.getReason());
 				if (event.getCause() != null) {
 					LOGGER.error("[Bot] disconnect cause", event.getCause());
-				}
-				if (running) {
-					connectLater(server, RETRY_MS);
 				}
 			}
 		});
